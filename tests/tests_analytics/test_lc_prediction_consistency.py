@@ -16,13 +16,14 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy.interpolate import interp1d
 
-from elisa import const
+from elisa import const, settings
 from elisa.analytics.binary_fit import least_squares, mcmc, shared
 from elisa.analytics.binary_fit.shared import AbstractLCFit, lc_r_squared
 from elisa.analytics.models import lc
 from elisa.analytics.params import parameters as p
 from elisa.analytics.tools.utils import time_layer_resolver
-from elisa.base.error import ElisaPredictionAlignmentError, MorphologyError
+from elisa.atm.atm import NaiveInterpolatedAtm
+from elisa.base.error import ElisaPredictionAlignmentError, ElisaUnexpectedError, MorphologyError
 from elisa.binary_system.system import BinarySystem
 from elisa.conf.enums import SamplingMethod
 from tests.tests_analytics.fitting_helpers import (
@@ -401,3 +402,30 @@ def test_missing_passband_escapes_physical_penalty_handlers() -> None:
             callback = fit.model_to_fit
         with pytest.raises(ElisaPredictionAlignmentError):
             callback(normalized_values)
+
+
+@pytest.mark.parametrize("fit_index", [0, 1], ids=["least_squares", "mcmc"])
+def test_none_blackbody_passband_escapes_physical_penalty_handlers(fit_index: int) -> None:
+    """A malformed blackbody input must not become a rejected physical candidate."""
+    fit = prepare_lc_fits({V: LC_PHASES})[fit_index]
+    normalized_values = np.asarray(p.vector_normalizer(fit.initial_vector, fit.fitable, fit.normalization))
+    if isinstance(fit, mcmc.LightCurveFit):
+        fit.prepare_priors()
+        callback = fit.ln_probability
+    else:
+        callback = fit.model_to_fit
+    black_body_radiance = NaiveInterpolatedAtm.black_body_radiance
+
+    def inject_none_passband(temperature: NDArray, **kwargs) -> dict[str, NDArray]:
+        # Preserve real synthesis and the real blackbody validation/error path.
+        assert kwargs["passband"] is not None
+        kwargs["passband"] = None
+        return black_body_radiance(temperature, **kwargs)
+
+    with (
+        settings.override(PENALIZE_ALL_EXCEPTIONS=False),
+        patch.object(NaiveInterpolatedAtm, "black_body_radiance", side_effect=inject_none_passband) as radiance,
+    ):
+        with pytest.raises(ElisaUnexpectedError, match="got passband=None"):
+            callback(normalized_values)
+        radiance.assert_called_once()

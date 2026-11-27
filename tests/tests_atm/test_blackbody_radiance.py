@@ -1,11 +1,13 @@
 """CPU blackbody batching preserves the native passband integral for each face."""
 
+from math import expm1, pi
 from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy.integrate import quad
 
 from elisa import const
 from elisa.atm import atm
@@ -45,6 +47,29 @@ def test_shared_blackbody_spectrum(monkeypatch: pytest.MonkeyPatch) -> None:
     updated = model.black_body_radiance(temperatures, passband=bands)
     assert_allclose(updated["blue"], .5 * actual["blue"], rtol=2e-15)
     assert_array_equal(updated["red"], actual["red"])
+
+
+def test_blackbody_partial_batch_matches_independent_integral(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Evaluate every face, including the tail batch, against a top-hat filter in SI."""
+    lower_m, upper_m = 400e-9, 800e-9
+    wave = np.linspace(4000., 8000., 257)
+    band = PassbandContainer(pd.DataFrame({"wavelength": wave, "throughput": np.ones(wave.size)}), "bolometric")
+    monkeypatch.setattr(atm, "get_standard_wavelengths", lambda: wave)
+    monkeypatch.setattr(atm, "_BLACKBODY_BATCH_ELEMENTS", 2 * wave.size)
+    planck = Mock(wraps=atm.planck_function)
+    monkeypatch.setattr(atm, "planck_function", planck)
+    # Five distinct temperatures, with the hottest (in the tail batch) repeated.
+    temperatures = np.array([7800., 5000., 6100.25, 7800., 4200., 6100.26])
+
+    def spectral_radiance(wavelength: float, temperature: float) -> float:
+        exponent = const.PLANCK_CONST * const.C / (wavelength * const.BOLTZMAN_CONST * temperature)
+        return (2 * const.PLANCK_CONST * const.C**2) / (wavelength**5 * expm1(exponent))
+
+    reference = [pi * quad(spectral_radiance, lower_m, upper_m, args=(t,))[0] for t in temperatures]
+    actual = atm.NaiveInterpolatedAtm.black_body_radiance(temperatures, passband={"test": band})["test"]
+    assert [call.args[1].shape[0] for call in planck.call_args_list] == [2, 2, 1]
+    # The limit allows the production Simpson grid's discretization error.
+    assert_allclose(actual, reference, rtol=1e-8, atol=0)
 
 
 def test_blackbody_two_wavelengths(monkeypatch: pytest.MonkeyPatch) -> None:
