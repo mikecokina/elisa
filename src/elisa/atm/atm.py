@@ -7,6 +7,7 @@ import json
 import warnings
 from collections import OrderedDict
 from copy import copy, deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from queue import Queue
 from threading import Lock, Thread
@@ -42,7 +43,7 @@ from elisa.tensor.etensor import Tensor
 # names visible to static analysis tools and IDEs. These imports are evaluated
 # only during type checking and therefore do not affect runtime import order.
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping
 
     from numpy.typing import NDArray
 
@@ -360,35 +361,31 @@ class NaiveInterpolatedAtm:
         :rtype: dict[str, numpy.typing.NDArray[elisa.types.Float]]
         """
         passbands = kwargs["passband"]
+        if passbands is None:
+            raise_elisa_unexpected_error("Blackbody radiance requires a passband mapping; got passband=None.")
         if not passbands:
             return {}
         if np.ndim(temperature) != 1 or not np.size(temperature):
             spectra = NaiveInterpolatedAtm.arange_black_body_localized_atms(temperature, passbands)
             return compute_normal_radiances(spectra, flux_mult=const.PI, wave_mult=1e-10)
 
-        temperatures, inverse = np.unique(temperature, return_inverse=True)
-        standard = get_standard_wavelengths()
-        waves = {band: _blackbody_wavelengths(standard, pb) for band, pb in passbands.items()}
-        waves_si = {band: wave * passbands[band].wave_to_si_mult for band, wave in waves.items()}
-        shared_wave = np.unique(np.concatenate(list(waves_si.values())))
-        filters = {
-            band: (wave, passbands[band].akima(wave), np.searchsorted(shared_wave, waves_si[band]))
-            for band, wave in waves.items()
-        }
+        temperatures, face_to_temperature = np.unique(temperature, return_inverse=True)
+        shared_wavelengths, bands = _prepare_blackbody_passbands(passbands)
 
-        radiances = {band: np.empty(temperatures.size) for band in passbands}
-        batch_size = max(1, _BLACKBODY_BATCH_ELEMENTS // max(1, shared_wave.size))
+        radiances = {name: np.empty(temperatures.size) for name in bands}
+        batch_size = max(1, _BLACKBODY_BATCH_ELEMENTS // max(1, shared_wavelengths.size))
         for start in range(0, temperatures.size, batch_size):
             rows = slice(start, start + batch_size)
-            spectrum = planck_function(shared_wave, temperatures[rows, None])
-            for band, (wave, response, columns) in filters.items():
-                # Keep clipping and Simpson integration on the filter's own wavelength grid.
-                flux = spectrum.take(columns, axis=1) * response
+            spectrum = planck_function(shared_wavelengths, temperatures[rows, None])
+            for name, band in bands.items():
+                flux = spectrum.take(band.spectrum_columns, axis=1) * band.throughput
                 np.nan_to_num(flux, copy=False)
                 np.maximum(flux, 0.0, out=flux)
-                radiances[band][rows] = compute_normal_intensity(flux, wave, flux_mult=const.PI, wave_mult=1e-10)
+                radiances[name][rows] = compute_normal_intensity(
+                    flux, band.wavelengths, flux_mult=const.PI, wave_mult=1e-10,
+                )
 
-        return {band: values[inverse] for band, values in radiances.items()}
+        return {name: values[face_to_temperature] for name, values in radiances.items()}
 
     @staticmethod
     def arange_black_body_localized_atms(
@@ -1980,6 +1977,36 @@ def _blackbody_wavelengths(standard: NDArray, passband: PassbandContainer) -> ND
     left, right = passband.left_bandwidth, passband.right_bandwidth
     selected = standard[(standard >= left) & (standard <= right)]
     return np.union1d(np.linspace(left, right, selected.size), selected)
+
+
+@dataclass(frozen=True)
+class _BlackbodyPassband:
+    wavelengths: NDArray
+    throughput: NDArray
+    spectrum_columns: NDArray
+
+
+def _prepare_blackbody_passbands(
+    passbands: Mapping[str, PassbandContainer],
+) -> tuple[NDArray, dict[str, _BlackbodyPassband]]:
+    """Map each band's original grid to columns of a shared Planck grid in metres.
+
+    Keep wavelengths in angstroms for throughput evaluation and Simpson integration.
+    Prepare the mapping on each call so changes to passband tables are respected.
+    """
+    standard = get_standard_wavelengths()
+    wavelengths = {name: _blackbody_wavelengths(standard, band) for name, band in passbands.items()}
+    wavelengths_si = {name: wave * passbands[name].wave_to_si_mult for name, wave in wavelengths.items()}
+    shared_wavelengths = np.unique(np.concatenate(list(wavelengths_si.values())))
+    bands = {
+        name: _BlackbodyPassband(
+            wavelengths=wave,
+            throughput=passbands[name].akima(wave),
+            spectrum_columns=np.searchsorted(shared_wavelengths, wavelengths_si[name]),
+        )
+        for name, wave in wavelengths.items()
+    }
+    return shared_wavelengths, bands
 
 
 def planck_function(

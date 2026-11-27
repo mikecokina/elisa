@@ -9,6 +9,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from elisa import const
 from elisa.atm import atm
+from elisa.base.error import ElisaUnexpectedError
 from elisa.observer.passband import PassbandContainer
 
 
@@ -57,3 +58,14 @@ def test_blackbody_two_wavelengths(monkeypatch: pytest.MonkeyPatch) -> None:
         actual = atm.NaiveInterpolatedAtm.black_body_radiance(temperature, passband={"test": band})
         density = atm.planck_function(wave[1] * band.wave_to_si_mult, temperature)
         assert_allclose(actual["test"], 0.5 * (wave[1] - wave[0]) * const.PI * 1e-10 * density, rtol=2e-15)
+
+
+def test_blackbody_none_passband_fails_at_detection() -> None:
+    """Do not convert an invalid internal mapping to a valid empty result."""
+    with pytest.raises(ElisaUnexpectedError, match="passband=None"):
+        atm.NaiveInterpolatedAtm.black_body_radiance(np.array([6100.]), passband=None)
+
+
+def test_blackbody_empty_mapping_is_valid() -> None:
+    """An explicitly empty set of passbands has no fluxes to compute."""
+    assert atm.NaiveInterpolatedAtm.black_body_radiance(np.array([6100.]), passband={}) == {}
