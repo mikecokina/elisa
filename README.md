@@ -83,6 +83,10 @@ pip install -e ".[dev,test]"
 The `dev`, `test`, and `ui` extras provide development tools, test tools, and the desktop UI, respectively.
 The published PyPI version may differ from the release branch documented here.
 
+### Optional: Windows development installer
+
+To install the development branch and its UI on Windows, use the [PowerShell installer and instructions](scripts/windows/README.txt). The helper creates a per-user virtual environment and desktop shortcut. The stable installation steps above are unchanged.
+
 ### Optional: Jupyter Notebooks
 
 To run example notebooks:
