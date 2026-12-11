@@ -1,11 +1,14 @@
 #requires -Version 5.1
 <#
-Installs Python 3.12 and Git for Windows if needed, installs ELISa from
-the upstream dev branch into a per-user virtual environment, and creates
-an ELISa dev shortcut on the desktop. No changes to execution policy.
+Installs Python 3.12 and Git for Windows if needed, then installs either
+the pinned ELISa 1.0.0 release or upstream dev in a per-user virtual
+environment and creates a desktop shortcut. No changes to execution policy.
 #>
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('Stable', 'Dev')]
+    [string]$Channel
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -75,7 +78,31 @@ function Get-WinGet {
     $exe
 }
 
-$root = Join-Path $HOME 'elisa-dev-win'
+if (-not $Channel) {
+    do {
+        Write-Host '1. ELISa 1.0.0 (stable, recommended)'
+        Write-Host '2. ELISa dev (latest development branch)'
+        $choice = (Read-Host 'Choose [1]').Trim()
+        if ($choice -notin @('', '1', '2')) {
+            Write-Warning 'Enter 1 for stable or 2 for dev.'
+        }
+    } until ($choice -in @('', '1', '2'))
+    $Channel = if ($choice -eq '2') { 'Dev' } else { 'Stable' }
+}
+
+if ($Channel -eq 'Stable') {
+    $distribution = 'elisa[ui] @ git+https://github.com/mikecokina/elisa.git@7de5396ebbe8bf26f9e75a7cdf039eacc3991adf'
+    $environmentName = 'elisa-stable-win'
+    $appName = 'ELISa'
+    $channelLabel = 'ELISa 1.0.0 (stable)'
+} else {
+    $distribution = 'elisa[ui] @ git+https://github.com/mikecokina/elisa.git@dev'
+    $environmentName = 'elisa-dev-win'
+    $appName = 'ELISa dev'
+    $channelLabel = 'ELISa dev'
+}
+
+$root = Join-Path $HOME $environmentName
 $venvPython = Join-Path $root 'Scripts\python.exe'
 Update-SessionPath
 
@@ -101,12 +128,12 @@ if (-not (Find-Application 'git.exe')) {
     }
 }
 
-Write-Host '[3/4] ELISa dev'
+Write-Host "[3/4] $channelLabel"
 if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
     Invoke-Checked $launcher @('-3.12','-m','venv',$root) 'Virtual environment creation'
 }
 Invoke-Checked $venvPython @('-m','pip','install','--upgrade','pip') 'pip upgrade'
-Invoke-Checked $venvPython @('-m','pip','install','--upgrade','elisa[ui] @ git+https://github.com/mikecokina/elisa.git@dev') 'ELISa dev installation'
+Invoke-Checked $venvPython @('-m','pip','install','--upgrade',$distribution) "$channelLabel installation"
 Invoke-Checked $venvPython @('-m','pip','check') 'Dependency check'
 
 Write-Host '[4/4] Desktop shortcut'
@@ -115,12 +142,12 @@ if (-not $desktop -or -not (Test-Path -LiteralPath $desktop -PathType Container)
     throw 'ELISa installed, but Windows did not return an available desktop folder. Use the launch command in README.txt.'
 }
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut((Join-Path $desktop 'ELISa dev.lnk'))
+$shortcut = $shell.CreateShortcut((Join-Path $desktop "$appName.lnk"))
 $shortcut.TargetPath = $venvPython
 $shortcut.Arguments = '-m elisa.ui'
 $shortcut.WorkingDirectory = $HOME
-$shortcut.Description = 'Open the ELISa dev app'
+$shortcut.Description = "Open $channelLabel"
 $shortcut.Save()
 
-Write-Host 'Done. Double-click ELISa dev on your desktop.'
+Write-Host "Done. Double-click $appName on your desktop."
 Write-Host 'Leave its console open while using the app. Local URL: http://127.0.0.1:7860'

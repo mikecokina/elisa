@@ -1,15 +1,22 @@
-ELISa dev for Windows
-=====================
+ELISa for Windows
+=================
 
 INSTALL
 1. Download or clone this repository and open Windows PowerShell in
    the scripts/windows folder. Use your normal account, not "Run as administrator" for
    the PowerShell window.
-2. Check the source of the download and review install-elisa-dev.ps1
+2. Check the source of the download and review install-elisa.ps1
    before running it (right-click the file and open in Notepad).
 3. Run:
 
-   .\install-elisa-dev.ps1
+   .\install-elisa.ps1
+
+   Choose 1 (or press Enter) for the pinned ELISa 1.0.0 release,
+   or 2 for the latest upstream development branch. Both can be
+   installed on the same Windows account. To skip the menu:
+
+   .\install-elisa.ps1 -Channel Stable
+   .\install-elisa.ps1 -Channel Dev
 
 IF POWERSHELL BLOCKS THE SCRIPT
 Run this read-only check in that same window:
@@ -25,14 +32,14 @@ install, Windows PowerShell is using its default Restricted setting.
 Allow locally trusted scripts in this window only, then retry:
 
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-   .\install-elisa-dev.ps1
+   .\install-elisa.ps1
 
 If it now says "not digitally signed," Windows may have marked the
 script as downloaded. Only after verifying the download's source and
 reviewing the script, unblock that one file and retry:
 
-   Unblock-File -LiteralPath .\install-elisa-dev.ps1
-   .\install-elisa-dev.ps1
+   Unblock-File -LiteralPath .\install-elisa.ps1
+   .\install-elisa.ps1
 
 RemoteSigned at Process scope ends when you close PowerShell.
 Unblock-File removes the download mark from this copy of the script.
@@ -55,11 +62,15 @@ or, where permitted, install them directly before rerunning:
     https://git-scm.com/install/windows
 
 OPEN ELISa
-When the installer says Done, double-click ELISa dev on the desktop.
-The shortcut still works after a reboot; no reinstall or activation
-is needed. Alternatively run:
+When the installer says Done, double-click ELISa (stable) or
+ELISa dev on the desktop. The shortcuts launch directly, with no
+channel menu or virtual environment activation. Alternatively run:
 
+   & "$HOME\elisa-stable-win\Scripts\python.exe" -m elisa.ui
    & "$HOME\elisa-dev-win\Scripts\python.exe" -m elisa.ui
+
+Both launchers use the same default local URL. Close the console
+for one edition before starting the other.
 
 Keep the console open. If the browser does not open, visit
 http://127.0.0.1:7860. Follow any first-run ELISa setup prompts. If the

@@ -83,9 +83,9 @@ pip install -e ".[dev,test]"
 The `dev`, `test`, and `ui` extras provide development tools, test tools, and the desktop UI, respectively.
 The published PyPI version may differ from the release branch documented here.
 
-### Optional: Windows development installer
+### Optional: Windows installer
 
-To install the development branch and its UI on Windows, use the [PowerShell installer and instructions](scripts/windows/README.txt). The helper creates a per-user virtual environment and desktop shortcut. The stable installation steps above are unchanged.
+Use the [PowerShell installer and instructions](scripts/windows/README.txt) to install ELISa and its UI on Windows. The installer defaults to the pinned ELISa 1.0.0 release, with an option for the latest development branch. Each edition gets a separate per-user environment and desktop shortcut.
 
 ### Optional: Jupyter Notebooks
 
