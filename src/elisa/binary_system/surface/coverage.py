@@ -390,13 +390,14 @@ def compute_surface_coverage(
         ) / 1e6
 
         cover_object_obs_visible_projection = utils.get_visible_projection(cover_object)
-        undercover_object_obs_visible_projection = utils.get_visible_projection(
-            undercover_object,
-        )
 
-        # indices of points on near side
+        # Keep projected points in the same order as the visible vertex IDs.
         undercover_visible_point_indices = np.unique(
             undercover_object.faces[undercover_object.indices],
+        )
+        undercover_object_obs_visible_projection = utils.plane_projection(
+            undercover_object.points[undercover_visible_point_indices],
+            "yz",
         )
 
         # outline of the eclipsing component
